@@ -8,6 +8,14 @@ export const HOST = 'agent-talk-test.nyphon.de';
 export const KV_TITLE = 'agent-talk-canonical-test-oauth-v1';
 export const MARKER = 'ralphschuler/agent-talk:canonical-test:v1';
 
+export function endpointCategory(path) {
+  if (path.includes('/storage/kv/namespaces')) return 'Workers KV Storage';
+  if (path.includes('/workers/scripts') || path.endsWith('/workers')) return 'Workers Scripts';
+  if (path.includes('/workers/domains')) return 'Workers Custom Domains';
+  if (path.includes('/dns_records')) return 'DNS';
+  return 'Cloudflare API';
+}
+
 export function validateTarget({ zone, domains, records, workers }) {
   assert.equal(zone?.name, 'nyphon.de');
   assert.equal(zone.status, 'active');
@@ -28,8 +36,15 @@ export async function run(command, env = process.env, fetcher = fetch) {
     if (options.body !== undefined) headers.set('content-type', options.raw ? 'text/plain' : 'application/json');
     const response = await fetcher(root + path, { method: options.method ?? 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(20000), body: options.body === undefined ? undefined : options.raw ? options.body : JSON.stringify(options.body) });
     if (options.allow404 && response.status === 404) return null;
-    if (options.text) { assert.ok(response.ok, `Cloudflare HTTP ${response.status}`); return response.text(); }
+    if (options.text) {
+      if (!response.ok && [401, 403].includes(response.status)) throw new Error(`Cloudflare authorization failed for ${endpointCategory(path)} (HTTP ${response.status}; GitHub environment ${env.AGENT_TALK_GITHUB_ENVIRONMENT ?? 'unspecified'}). Grant the existing test credential the least-privilege ${endpointCategory(path)} Edit permission on this account, then rerun; no credential value was logged.`);
+      assert.ok(response.ok, `Cloudflare HTTP ${response.status}`); return response.text();
+    }
     const body = await response.json();
+    if (!response.ok && [401, 403].includes(response.status)) {
+      const codes = (body.errors ?? []).map(e => e.code).filter(Number.isSafeInteger).join(',') || 'none';
+      throw new Error(`Cloudflare authorization failed for ${endpointCategory(path)} (HTTP ${response.status}; Cloudflare codes ${codes}; GitHub environment ${env.AGENT_TALK_GITHUB_ENVIRONMENT ?? 'unspecified'}). Grant the existing test credential the least-privilege ${endpointCategory(path)} Edit permission on this account, then rerun; no credential value was logged.`);
+    }
     assert.ok(response.ok && body.success, `Cloudflare HTTP ${response.status}; codes ${(body.errors ?? []).map(e => e.code).join(',')}`);
     return body;
   }
