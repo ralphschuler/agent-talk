@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateTarget, NAME, HOST } from '../../scripts/canonical-test-infra.mjs';
+import { validateTarget, NAME, HOST, endpointCategory } from '../../scripts/canonical-test-infra.mjs';
 const zone = {id:'a'.repeat(32),name:'nyphon.de',status:'active'};
 test('canonical test preflight rejects DNS, Worker domain and zone collisions', () => {
   assert.equal(validateTarget({zone,domains:[],records:[],workers:[]}), zone.id);
@@ -8,6 +8,22 @@ test('canonical test preflight rejects DNS, Worker domain and zone collisions', 
   assert.throws(() => validateTarget({zone,domains:[],records:[{name:HOST,type:'CNAME'}],workers:[]}));
   assert.throws(() => validateTarget({zone:{...zone,status:'pending'},domains:[],records:[],workers:[]}));
   assert.doesNotThrow(() => validateTarget({zone,domains:[{hostname:HOST,service:NAME,zone_id:zone.id}],records:[],workers:[{id:NAME}]}));
+});
+
+
+test('canonical test preflight reports a missing KV permission without credential material', async () => {
+  const { run } = await import('../../scripts/canonical-test-infra.mjs');
+  const env = { CLOUDFLARE_ACCOUNT_ID:'a'.repeat(32), CLOUDFLARE_API_TOKEN:'do-not-print', GITHUB_ENV:'/tmp/unused', AGENT_TALK_GITHUB_ENVIRONMENT:'test' };
+  assert.equal(endpointCategory('/accounts/x/storage/kv/namespaces'), 'Workers KV Storage');
+  const zone = { id:'b'.repeat(32), name:'nyphon.de', status:'active', account:{id:env.CLOUDFLARE_ACCOUNT_ID} };
+  const ok = result => Response.json({success:true,result,result_info:{total_pages:1}});
+  const denied = async input => {
+    const path = new URL(input).pathname;
+    if (path === '/client/v4/zones') return ok([zone]);
+    if (path.endsWith('/workers/domains') || path.endsWith('/dns_records') || path.endsWith('/workers/scripts')) return ok([]);
+    return Response.json({success:false,errors:[{code:10000,message:'hidden'}]}, {status:401});
+  };
+  await assert.rejects(run('prepare', env, denied), error => /Workers KV Storage/.test(error.message) && /GitHub environment test/.test(error.message) && /10000/.test(error.message) && !error.message.includes(env.CLOUDFLARE_API_TOKEN));
 });
 
 test('test resource preparation refuses unmarked namespaces and reserves a fresh Worker only after checks', async () => {
