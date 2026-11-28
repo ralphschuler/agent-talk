@@ -235,33 +235,6 @@ export class Directory extends DurableObject<Env> {
 
   async alarm() { await this.groups.alarm(); }
 
-  private ownsMailbox(recipient: string): boolean {
-    return agentId(recipient) && this.env.MAILBOX.idFromName(recipient).equals(this.ctx.id);
-  }
-
-  private callbackIntent(value: unknown): string | null {
-    if (typeof value !== "string" || value.length > 2048) return null;
-    try {
-      const url = new URL(value);
-      // Syntax filtering is deliberately not delivery authorization. DNS/IP
-      // pinning and TLS-host preservation are required before any fetch exists.
-      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
-      const host = url.hostname.toLowerCase();
-      if (!host || host === "localhost" || host.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return null;
-      return url.toString();
-    } catch { return null; }
-  }
-
-  private eventOwner(body: Record<string, unknown>): string | null {
-    const actor = body.actor;
-    const recipient = body.recipientId;
-    return typeof actor === "string" && actor === recipient && this.ownsMailbox(actor) ? actor : null;
-  }
-
-  private eventList() {
-    return this.sql.exec("SELECT id, active, refreshed FROM event_subscriptions ORDER BY refreshed DESC").toArray();
-  }
-
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     const body = await readJson(request, path.startsWith("/group/") ? GROUP_REQUEST_LIMIT + 256 : undefined);
@@ -444,6 +417,33 @@ export class Mailbox extends DurableObject<Env> {
   async alarm() {
     this.prune();
     await this.scheduleExpiry();
+  }
+
+  private ownsMailbox(recipient: string): boolean {
+    return agentId(recipient) && this.env.MAILBOX.idFromName(recipient).equals(this.ctx.id);
+  }
+
+  private callbackIntent(value: unknown): string | null {
+    if (typeof value !== "string" || value.length > 2048) return null;
+    try {
+      const url = new URL(value);
+      // Syntax filtering is deliberately not delivery authorization. DNS/IP
+      // pinning and TLS-host preservation are required before any fetch exists.
+      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
+      const host = url.hostname.toLowerCase();
+      if (!host || host === "localhost" || host.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return null;
+      return url.toString();
+    } catch { return null; }
+  }
+
+  private eventOwner(body: Record<string, unknown>): string | null {
+    const actor = body.actor;
+    const recipient = body.recipientId;
+    return typeof actor === "string" && actor === recipient && this.ownsMailbox(actor) ? actor : null;
+  }
+
+  private eventList() {
+    return this.sql.exec("SELECT id, active, refreshed FROM event_subscriptions ORDER BY refreshed DESC").toArray();
   }
 
   async fetch(request: Request): Promise<Response> {
