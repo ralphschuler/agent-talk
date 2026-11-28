@@ -24,6 +24,16 @@ export interface Env {
   OAUTH_KV?: KVNamespace;
   DIRECTORY: DurableObjectNamespace<Directory>;
   MAILBOX: DurableObjectNamespace<Mailbox>;
+  /** Events are inert unless both values are set by a reviewed deployment. */
+  MCP_EVENTS_ENABLED?: string;
+  MCP_EVENTS_TRANSPORT?: string;
+}
+
+export function mcpEventsEnabled(env: Env): boolean {
+  // Do not mistake a feature flag for proof that Worker fetch can meet the
+  // required DNS/IP-pinned callback contract. The only accepted value names a
+  // future, separately reviewed sender; this Worker does not implement it.
+  return env.MCP_EVENTS_ENABLED === "true" && env.MCP_EVENTS_TRANSPORT === "verified-pinned-https-v1";
 }
 
 /** Internal service entrypoint: never exposes an unauthenticated token-validation URL. */
@@ -225,6 +235,33 @@ export class Directory extends DurableObject<Env> {
 
   async alarm() { await this.groups.alarm(); }
 
+  private ownsMailbox(recipient: string): boolean {
+    return agentId(recipient) && this.env.MAILBOX.idFromName(recipient).equals(this.ctx.id);
+  }
+
+  private callbackIntent(value: unknown): string | null {
+    if (typeof value !== "string" || value.length > 2048) return null;
+    try {
+      const url = new URL(value);
+      // Syntax filtering is deliberately not delivery authorization. DNS/IP
+      // pinning and TLS-host preservation are required before any fetch exists.
+      if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
+      const host = url.hostname.toLowerCase();
+      if (!host || host === "localhost" || host.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return null;
+      return url.toString();
+    } catch { return null; }
+  }
+
+  private eventOwner(body: Record<string, unknown>): string | null {
+    const actor = body.actor;
+    const recipient = body.recipientId;
+    return typeof actor === "string" && actor === recipient && this.ownsMailbox(actor) ? actor : null;
+  }
+
+  private eventList() {
+    return this.sql.exec("SELECT id, active, refreshed FROM event_subscriptions ORDER BY refreshed DESC").toArray();
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     const body = await readJson(request, path.startsWith("/group/") ? GROUP_REQUEST_LIMIT + 256 : undefined);
@@ -327,6 +364,17 @@ export class Mailbox extends DurableObject<Env> {
       PRIMARY KEY(sender, id));
       CREATE INDEX IF NOT EXISTS queue_received ON queue(received);
       CREATE TABLE IF NOT EXISTS barred (sender TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS event_subscriptions (
+        id TEXT PRIMARY KEY, recipient TEXT NOT NULL, callback TEXT NOT NULL,
+        secret TEXT NOT NULL, active INTEGER NOT NULL, refreshed INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS event_subscriptions_recipient ON event_subscriptions(recipient);
+      CREATE TABLE IF NOT EXISTS event_outbox (
+        event_id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL, message_id TEXT NOT NULL,
+        created INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, dispatched INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(subscription_id, message_id)
+      );
+      CREATE INDEX IF NOT EXISTS event_outbox_pending ON event_outbox(dispatched, created);
       CREATE TABLE IF NOT EXISTS mailbox_migrations (version INTEGER PRIMARY KEY);`);
     if (!this.sql.exec("SELECT 1 FROM mailbox_migrations WHERE version=1").toArray().length) {
       void ctx.blockConcurrencyWhile(() => this.migrateLegacyQueue());
@@ -415,6 +463,35 @@ export class Mailbox extends DurableObject<Env> {
     }
     const body = await readJson(request);
     if (!record(body)) return fail("invalid input");
+    if (path.startsWith("/event/")) {
+      const owner = this.eventOwner(body);
+      if (!owner) return fail("event authorization failed", 403);
+      if (path === "/event/list") return json({ subscriptions: this.eventList(), deliveryEnabled: mcpEventsEnabled(this.env) });
+      const id = body.subscriptionId;
+      if (typeof id !== "string" || !identifier(id)) return fail("invalid subscription", 400);
+      if (path === "/event/subscribe") {
+        const callback = this.callbackIntent(body.callbackUrl);
+        if (!callback || typeof body.secret !== "string" || body.secret.length < 24 || body.secret.length > 512) return fail("invalid callback intent", 400);
+        const existing = this.sql.exec("SELECT id FROM event_subscriptions WHERE recipient=?", owner).toArray();
+        if (existing.length && existing[0].id !== id) return fail("recipient already subscribed", 409);
+        this.sql.exec("INSERT INTO event_subscriptions(id,recipient,callback,secret,active,refreshed) VALUES(?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET callback=excluded.callback,secret=excluded.secret,active=1,refreshed=excluded.refreshed", id, owner, callback, body.secret, Date.now());
+        return json({ id, active: true }, existing.length ? 200 : 201);
+      }
+      if (path === "/event/refresh") {
+        const exists = this.sql.exec("SELECT 1 FROM event_subscriptions WHERE id=? AND recipient=?", id, owner).toArray().length > 0;
+        if (!exists) return fail("subscription not found", 404);
+        this.sql.exec("UPDATE event_subscriptions SET active=1,refreshed=? WHERE id=? AND recipient=?", Date.now(), id, owner);
+        return json({ id, active: true });
+      }
+      if (path === "/event/unsubscribe") {
+        const changed = this.sql.exec("SELECT 1 FROM event_subscriptions WHERE id=? AND recipient=?", id, owner).toArray().length > 0;
+        if (!changed) return fail("subscription not found", 404);
+        this.sql.exec("UPDATE event_subscriptions SET active=0,refreshed=? WHERE id=? AND recipient=?", Date.now(), id, owner);
+        if (changed) this.sql.exec("UPDATE event_outbox SET dispatched=-1 WHERE subscription_id=? AND dispatched=0", id);
+        return new Response(null, { status: 204 });
+      }
+      return fail("not found", 404);
+    }
     if (path === "/bar" && agentId(body.sender)) {
       this.sql.exec("INSERT OR IGNORE INTO barred VALUES (?)", body.sender);
       this.sql.exec("DELETE FROM queue WHERE sender = ?", body.sender);
@@ -430,7 +507,15 @@ export class Mailbox extends DurableObject<Env> {
     const occupancy = this.sql.exec("SELECT COUNT(*) AS total, COUNT(CASE WHEN sender = ? THEN 1 END) AS from_sender FROM queue", envelope.senderId).one();
     if (Number(occupancy.total) >= MAILBOX_LIMIT) return fail("mailbox full", 429);
     if (Number(occupancy.from_sender) >= SENDER_QUEUE_LIMIT) return fail("sender limit for this mailbox reached", 429);
-    this.sql.exec("INSERT INTO queue VALUES (?, ?, ?, ?)", envelope.senderId, envelope.id, JSON.stringify(envelope), Date.now());
+    const received = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("INSERT INTO queue VALUES (?, ?, ?, ?)", envelope.senderId, envelope.id, JSON.stringify(envelope), received);
+      // This happens in the same recipient Durable Object transaction as the
+      // relay write. Nothing here decrypts, reads, or forwards message content.
+      for (const subscription of this.sql.exec("SELECT id FROM event_subscriptions WHERE active=1")) {
+        this.sql.exec("INSERT OR IGNORE INTO event_outbox(event_id,subscription_id,message_id,created) VALUES(?,?,?,?)", String(subscription.id) + ":" + envelope.id, subscription.id, envelope.id, received);
+      }
+    });
     const message = JSON.stringify({ type: "message", envelope });
     for (const socket of this.ctx.getWebSockets()) {
       try { socket.send(message); } catch { /* committed for replay */ }
