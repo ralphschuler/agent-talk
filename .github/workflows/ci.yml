@@ -36,3 +36,5 @@ jobs:
         env:
           AGENT_TALK_TEST_OAUTH_KV_ID: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           OWNER_OAUTH_CLIENT_ID: synthetic-client
+      - name: Stand-alone canonical route smoke
+        run: node scripts/route-smoke.mjs canonical-test
