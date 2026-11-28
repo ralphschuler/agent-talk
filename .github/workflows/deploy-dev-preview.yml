@@ -1,0 +1,86 @@
+name: Deploy isolated Dev preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      feature_sha:
+        description: Full reviewed feature commit SHA to preview.
+        required: true
+        type: string
+      preview_id:
+        description: Lowercase isolated preview label (for example feature-42).
+        required: true
+        type: string
+      confirm:
+        description: Type CREATE_ISOLATED_PREVIEW after reviewing the source SHA.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: agent-talk-preview-${{ inputs.preview_id }}
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    if: github.repository == 'ralphschuler/agent-talk' && github.ref == 'refs/heads/main' && github.actor == 'ralphschuler' && github.triggering_actor == 'ralphschuler' && inputs.confirm == 'CREATE_ISOLATED_PREVIEW'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify exact repository commit and preview label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEATURE_SHA: ${{ inputs.feature_sha }}
+          PREVIEW_ID: ${{ inputs.preview_id }}
+        run: |
+          set -euo pipefail
+          [[ "$FEATURE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$PREVIEW_ID" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$FEATURE_SHA" --jq .sha | grep -Fx "$FEATURE_SHA"
+
+  build-untrusted:
+    needs: authorize
+    runs-on: ubuntu-latest
+    # This job deliberately has no environment and no Cloudflare credentials.
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { ref: '${{ inputs.feature_sha }}', persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Build feature source without credentials
+        run: npx cf build --mode preview
+        env:
+          EXPECTED_RELEASE: ${{ inputs.feature_sha }}
+          AGENT_TALK_PREVIEW_ID: ${{ inputs.preview_id }}
+      - name: Statically smoke preview routes
+        run: node scripts/route-smoke.mjs preview
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4
+        with: { name: preview-artifact, path: .cloudflare/output/v1, if-no-files-found: error }
+
+  deploy-isolated:
+    needs: build-untrusted
+    runs-on: ubuntu-latest
+    environment: dev-preview
+    # The environment must use a Cloudflare account dedicated to previews.
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: preview-artifact, path: .cloudflare/output/v1 }
+      - name: Validate untrusted artifact with trusted main code
+        run: node scripts/verify-preview-artifact.mjs "$PREVIEW_ID" "$FEATURE_SHA"
+        env:
+          PREVIEW_ID: ${{ inputs.preview_id }}
+          FEATURE_SHA: ${{ inputs.feature_sha }}
+      - name: Upload only validated isolated preview artifact
+        run: npx cf workers versions create --prebuilt --mode preview --message "$FEATURE_SHA"
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          AGENT_TALK_PREVIEW_ID: ${{ inputs.preview_id }}
