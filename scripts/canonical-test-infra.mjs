@@ -10,7 +10,7 @@ export const MARKER = 'ralphschuler/agent-talk:canonical-test:v1';
 
 export function endpointCategory(path) {
   if (path.includes('/storage/kv/namespaces')) return 'Workers KV Storage';
-  if (path.includes('/workers/scripts') || path.endsWith('/workers')) return 'Workers Scripts';
+  if (path.includes('/workers/scripts') || path.includes('/workers/workers')) return 'Workers Scripts';
   if (path.includes('/workers/domains')) return 'Workers Custom Domains';
   if (path.includes('/dns_records')) return 'DNS';
   return 'Cloudflare API';
@@ -79,7 +79,9 @@ export async function run(command, env = process.env, fetcher = fetch) {
       await request(accountPath + '/storage/kv/namespaces/' + id + '/values/__agent_talk_owner', {method:'PUT', body:MARKER, raw:true});
     }
     if (!workers.length) {
-      const created = await request(accountPath + '/workers', { method:'POST', body:{name:NAME,tags:['agent-talk-canonical-test'],observability:{enabled:false}} });
+      // Reserve the documented Worker resource before `cf deploy` so a later
+      // upload cannot silently adopt a colliding name.
+      const created = await request(accountPath + '/workers/workers', { method:'POST', body:{name:NAME,tags:['agent-talk-canonical-test'],observability:{enabled:false}} });
       assert.equal(created.result.name, NAME, 'Worker reservation failed');
     }
     assert.ok(env.GITHUB_ENV, 'Missing workflow environment file');
