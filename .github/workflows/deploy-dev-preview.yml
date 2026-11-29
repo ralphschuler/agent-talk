@@ -7,6 +7,10 @@ on:
         description: Full reviewed feature commit SHA to preview.
         required: true
         type: string
+      source_run_id:
+        description: Successful unprivileged Verify run that built this exact SHA.
+        required: true
+        type: string
       preview_id:
         description: Lowercase isolated preview label (for example feature-42).
         required: true
@@ -33,35 +37,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FEATURE_SHA: ${{ inputs.feature_sha }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           PREVIEW_ID: ${{ inputs.preview_id }}
         run: |
           set -euo pipefail
           [[ "$FEATURE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$PREVIEW_ID" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/commits/$FEATURE_SHA" --jq .sha | grep -Fx "$FEATURE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/preview-run.json"
+          jq -e --arg sha "$FEATURE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .event == "pull_request" and .conclusion == "success" and .head_sha == $sha
+            and .head_repository.full_name == $repo' "$RUNNER_TEMP/preview-run.json" >/dev/null
 
-  build-untrusted:
-    needs: authorize
-    runs-on: ubuntu-latest
-    # This job deliberately has no environment and no Cloudflare credentials.
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with: { ref: '${{ inputs.feature_sha }}', persist-credentials: false }
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with: { node-version: 24, cache: npm }
-      - run: npm ci --ignore-scripts
-      - name: Build feature source without credentials
-        run: npx cf build --mode preview
-        env:
-          EXPECTED_RELEASE: ${{ inputs.feature_sha }}
-          AGENT_TALK_PREVIEW_ID: ${{ inputs.preview_id }}
-      - name: Statically smoke preview routes
-        run: node scripts/route-smoke.mjs preview
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: preview-artifact, path: .cloudflare/output/v1, if-no-files-found: error }
 
   deploy-isolated:
-    needs: build-untrusted
+    needs: authorize
     runs-on: ubuntu-latest
     environment: dev-preview
     # The environment must use a Cloudflare account dedicated to previews.
@@ -72,7 +62,12 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: preview-artifact, path: .cloudflare/output/v1 }
+        with:
+          name: preview-artifact-${{ inputs.feature_sha }}
+          run-id: ${{ inputs.source_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: .cloudflare
       - name: Validate untrusted artifact with trusted main code
         run: node scripts/verify-preview-artifact.mjs "$PREVIEW_ID" "$FEATURE_SHA"
         env:
