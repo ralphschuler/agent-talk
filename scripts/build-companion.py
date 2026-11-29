@@ -5,10 +5,13 @@ import sys
 import tarfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
-if len(sys.argv) != 2:
-    raise SystemExit("Usage: python3 scripts/build-companion.py OUTPUT.tar")
-output = pathlib.Path(sys.argv[1])
-files = [(root / 'distribution/companion' / name, name) for name in ('README.md', 'package.json', 'package-lock.json')]
+arguments = sys.argv[1:]
+if not arguments or len(arguments) not in (1, 3) or (len(arguments) == 3 and arguments[1] != '--readme'):
+    raise SystemExit("Usage: python3 scripts/build-companion.py OUTPUT.tar [--readme README.md]")
+output = pathlib.Path(arguments[0])
+readme = pathlib.Path(arguments[2]) if len(arguments) == 3 else root / 'distribution/companion' / 'README.md'
+files = [(readme, 'README.md')]
+files += [(root / 'distribution/companion' / name, name) for name in ('package.json', 'package-lock.json')]
 files += [(root / 'LICENSE', 'LICENSE'), (root / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')]
 files += [(path, str(path.relative_to(root))) for path in sorted((root / 'third_party/licenses').glob('*.txt'))]
 files += [(path, str(path.relative_to(root))) for path in sorted((root / 'adapter').glob('*.ts'))]

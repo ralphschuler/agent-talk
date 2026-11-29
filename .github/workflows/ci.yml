@@ -51,12 +51,17 @@ jobs:
       - run: node scripts/smoke-offline.mjs
       - run: node scripts/test-local-e2e.mjs
       - run: npm run build
+      - run: node scripts/test-publication-assets.mjs production
+      - run: node scripts/route-smoke.mjs production
       - run: npx cf build --mode test
-      - run: node scripts/test-publication-assets.mjs
+      - run: node scripts/test-publication-assets.mjs test
+      - run: node scripts/route-smoke.mjs test
       - name: Dry-run isolated canonical test deployment
         run: npx cf deploy --dry-run --mode canonical-test
         env:
           AGENT_TALK_TEST_OAUTH_KV_ID: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           OWNER_OAUTH_CLIENT_ID: synthetic-client
+      - name: Stand-alone canonical Test publication smoke
+        run: node scripts/test-publication-assets.mjs test
       - name: Stand-alone canonical route smoke
         run: node scripts/route-smoke.mjs canonical-test
