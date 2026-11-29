@@ -8,6 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  preview-artifact:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # Feature code runs here without environments, Cloudflare credentials, or caches shared with deployment.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts
+      - run: npx cf build --mode preview
+        env:
+          EXPECTED_RELEASE: ${{ github.event.pull_request.head.sha }}
+          AGENT_TALK_PREVIEW_ID: pr-${{ github.event.pull_request.number }}
+      - run: node scripts/route-smoke.mjs preview
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-artifact-${{ github.event.pull_request.head.sha }}
+          path: .cloudflare/output
+          if-no-files-found: error
+
   verify:
     runs-on: ubuntu-latest
     steps:
