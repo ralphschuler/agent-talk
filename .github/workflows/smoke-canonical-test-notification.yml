@@ -1,0 +1,36 @@
+name: Smoke canonical Test notification
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-talk-canonical-test-notification-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.repository == 'ralphschuler/agent-talk' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'ralphschuler' && github.triggering_actor == 'ralphschuler'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      EXPECTED_RELEASE: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Confirm the smoke is for current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github+json' "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha | grep -Fx "$EXPECTED_RELEASE"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: 24, cache: npm}
+      - run: npm ci --ignore-scripts
+      - name: Smoke exact Test release and synthetic opaque notification
+        run: node --import tsx scripts/smoke-canonical-test-event.mjs
