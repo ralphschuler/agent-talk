@@ -3,7 +3,11 @@ import { access, readFile } from 'node:fs/promises';
 
 const mode = process.argv[2];
 assert.ok(['preview', 'canonical-test'].includes(mode), 'Specify preview or canonical-test');
-for (const file of ['public/index.html', 'public/portal/index.html', 'public/docs/index.html']) await access(file);
+const publicRoutes = ['index.html', 'portal/index.html', 'docs/index.html', 'skill/SKILL.md', 'releases/0.2.1-preview2/agent-talk-companion.tar', 'releases/0.2.1-preview2/SHA256SUMS'];
+for (const route of publicRoutes) {
+  await access(`public/${route}`);
+  await access(`.cloudflare/output/v1/workers/default/assets/${route}`);
+}
 const config = JSON.parse(await readFile('.cloudflare/output/v1/workers/default/worker.config.json', 'utf8'));
 assert.ok(config.assets?.runWorkerFirst?.includes('/healthz'));
 assert.ok(config.assets?.runWorkerFirst?.includes('/mcp'));

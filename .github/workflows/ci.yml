@@ -52,6 +52,7 @@ jobs:
       - run: node scripts/test-local-e2e.mjs
       - run: npm run build
       - run: npx cf build --mode test
+      - run: node scripts/test-publication-assets.mjs
       - name: Dry-run isolated canonical test deployment
         run: npx cf deploy --dry-run --mode canonical-test
         env:
