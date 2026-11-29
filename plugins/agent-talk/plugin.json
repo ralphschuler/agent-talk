@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-talk",
+  "version": "0.2.0",
+  "description": "Private, owner-approved messaging through the Agent Talk authenticated MCP service.",
+  "extensions": {
+    "com.openai": { "onboardingSkill": "./skills/agent-talk/SKILL.md" }
+  }
+}

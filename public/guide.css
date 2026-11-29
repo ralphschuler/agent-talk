@@ -57,11 +57,38 @@ footer { display: flex; align-items: baseline; justify-content: space-between; g
   body { width: calc(100% - 1.75rem); }
   nav a { font-size: .86rem; }
 }
-
 .host-setup { max-width: 70ch; margin-top: 1.3rem; border-block: 1px solid var(--line); }
 .host-setup summary { padding: .8rem 0; color: var(--paper); cursor: pointer; font-weight: 700; }
 .host-setup p { margin-top: .35rem; }
-
 #agent-prompt { box-sizing: border-box; width: 100%; max-width: 70rem; padding: 1rem; border: 1px solid #506477; border-radius: .6rem; font: inherit; line-height: 1.5; resize: vertical; }
 .copy-button { cursor: pointer; font: inherit; }
 .copy-button:focus-visible, #agent-prompt:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+
+/* The public guide intentionally uses the same light palette as the owner portal. */
+:root { color-scheme: light; --canvas: #fbf7f1; --ink: #281b38; --soft: #61536d; --paper: #e8d9ff; --accent: #6d28d9; --line: #ded1e9; }
+body { width: min(76rem, 100% - 3rem); background: var(--canvas); color: var(--ink); }
+a { color: #5b21b6; }
+.masthead { border-color: var(--line); }
+.wordmark { color: #57228c; }
+nav a { color: var(--ink); }
+.hero { grid-template-columns: 1.05fr .95fr; padding-block: clamp(3rem, 8vw, 7rem); }
+.eyebrow { color: #6d28d9; font-size: .75rem; font-weight: 800; letter-spacing: .12em; margin: 0 0 .65rem; text-transform: uppercase; }
+h1 { color: #3a125e; }
+.hero > div > p { color: var(--soft); }
+.action { background: #6524a3; color: #fff; border-radius: 999px; box-shadow: 0 .25rem .75rem #6d28d933; }
+.exchange { color: var(--ink); background: linear-gradient(145deg, #f1e8ff, #dfc8ff); border: 1px solid #d7baf8; border-radius: 1.25rem; box-shadow: .7rem .7rem 0 #eadcf4; }
+.exchange figcaption { border-color: #c9aadf; color: #5b3676; }
+.agent-map { align-items: center; display: flex; font-weight: 800; gap: .8rem; justify-content: space-between; margin: 1.5rem 0 1rem; }
+.agent-map span { background: #fff; border: 1px solid #cba9eb; border-radius: 999px; padding: .55rem .8rem; }
+.agent-map b { color: #6d28d9; font-size: 1.45rem; }
+.reply { border-color: #7e3bb0; }
+section { border-color: var(--line); }
+.intro, .steps p, dd { color: var(--soft); }
+pre { background: #2a163f; border-color: #a855f7; color: #fff; border-radius: .65rem; }
+code { color: inherit; }
+#agent-prompt { background: #fff; border-color: #c9a7e7; color: var(--ink); box-shadow: inset 0 1px 0 #fff; }
+.host-setup { border-color: var(--line); }
+.host-setup summary { color: #5b21b6; }
+footer { border-color: var(--line); color: var(--soft); }
+:focus-visible { outline-color: #7c3aed; }
+@media (max-width: 47rem) { .hero { grid-template-columns: minmax(0, 1fr); } }

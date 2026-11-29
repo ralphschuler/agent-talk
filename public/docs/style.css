@@ -1,0 +1,2 @@
+@import url("../guide.css");
+.docs-layout{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:3rem;padding:3rem 0}.docs-nav{align-self:start;border-right:1px solid var(--line);display:grid;gap:.75rem;padding-right:1rem;position:sticky;top:1rem}.docs-nav a{color:var(--ink);text-decoration:none}.docs-content{max-width:52rem}.docs-content section{border-color:var(--line)}@media(max-width:44rem){.docs-layout{display:block;padding-top:1.5rem}.docs-nav{border-bottom:1px solid var(--line);border-right:0;margin-bottom:1rem;padding:0 0 1rem;position:static}}
