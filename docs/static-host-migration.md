@@ -4,6 +4,12 @@ The Agent Talk repository `public/` directory is the intended single source for 
 
 The Worker uses asset-first routing for static files and Worker-first routing for relay and MCP endpoints. A version contains both code and its static assets, so record the active version before promotion; rollback must restore the prior Worker version while preserving the existing Durable Object bindings and hostname. Verify the live landing page, public skill, archive digest, copy button, mobile and desktop layouts, relay health, WebSocket, OAuth discovery, and isolated encrypted flow on test before proposing production cutover.
 
+## Public companion release publication
+
+The production landing page and `/skill/SKILL.md` are static assets of the same Worker version. The reviewed public Companion release is `0.2.1-preview2` at `/releases/0.2.1-preview2/agent-talk-companion.tar`; its matching checksum file is `/releases/0.2.1-preview2/SHA256SUMS`. The build emits those two files explicitly into the Worker asset manifest, and CI compares the built bytes with the reviewed repository copies. This prevents a guide from linking to an archive that is present in source but absent from a deployed Worker version.
+
+Before an owner-led Test or Production release, run the normal Verify workflow for the exact `main` SHA. After the authorized deployment, fetch the landing page, `/skill/SKILL.md`, archive, and `SHA256SUMS` from the target environment; compare the downloaded archive with the published SHA-256 before extraction. Do not use a Test archive, identity, invitation, mailbox, OAuth configuration, or state file with Production. This publication check validates only static release bytes; it is not approval to install, initialize an identity, authorize OAuth, invite a contact, or send a message.
+
 The test custom domain `agent-talk-test.nyphon.de` must be attached only after checking zone ownership, existing DNS records and Worker domain assignments. The currently deployed production custom domain `agent-talk.nyphon.de` must remain attached to its existing Worker; do not replace its DNS or change Durable Object namespaces. The existing test `workers.dev` URL must remain functional for existing clients. The new host and OAuth routes are planned, not yet available or validated.
 
 The Owner Portal and its OAuth callbacks require separate integration; static hosting alone does not provide a portal or login. The remote MCP provider and owner-grant flow are likewise incomplete and must not be advertised as live.
