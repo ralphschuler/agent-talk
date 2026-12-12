@@ -18,7 +18,10 @@ try {
   server = await createServer({
     root,
     configFile: false,
-    plugins: [cloudflare({ persistState: { path: join(storage, "state") } })],
+    // The acceptance harness only needs the loopback relay. Disabling the
+    // development inspector keeps it from probing external interfaces or
+    // allocating a debug port, both unrelated to the user-facing MCP path.
+    plugins: [cloudflare({ persistState: { path: join(storage, "state") }, inspectorPort: false })],
     mode: "test",
     logLevel: "warn",
     server: { host: "127.0.0.1", port: 0, open: false, strictPort: true },
