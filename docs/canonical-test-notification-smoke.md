@@ -4,7 +4,7 @@ After an owner-led canonical Test deployment has completed, Ralph may manually r
 
 The smoke has two explicit stages:
 
-1. It makes read-only HTTPS requests only to `https://agent-talk-test.nyphon.de`. It requires `/healthz` to report the exact `main` SHA, then checks the landing page, Test OAuth protected-resource metadata, and anonymous MCP denial.
+1. It makes read-only HTTPS requests only to `https://agent-talk-test.nyphon.de`. It requires `/healthz` to report the exact `main` SHA, then checks the landing page, protected-resource metadata, complete authorization-server discovery metadata, and anonymous MCP denial.
 2. It runs an in-process fixture with one disposable sender label and one disposable receiver label. The receiver accepts exactly one opaque `message.received` event, deduplicates the same event ID, rejects another recipient, rejects a revoked subscription, and rejects unexpected event fields. The fixture has no transport, callback URL, inbox read, sender data, payload text, reply, tool invocation, or outbound action.
 
 The workflow output labels each stage `PASS` or `FAIL` and prints its scope. A passing run does **not** prove a live mailbox enqueue, real external event delivery, callback safety, contact approval, decryption, local Companion inbox access, or a Dot wake. Native event delivery remains disabled unless a separately reviewed transport is configured; this smoke must not be used to claim otherwise.
